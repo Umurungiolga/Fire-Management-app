@@ -1,0 +1,30 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: fireguard-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: fireguard
+      POSTGRES_PASSWORD: fireguard
+      POSTGRES_DB: fireguard
+    ports:
+      - "5432:5432"
+    volumes:
+      - fireguard_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fireguard"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Local SMTP catcher: SMTP on 1025, web UI on http://localhost:8025
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: fireguard-mailhog
+    restart: unless-stopped
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+volumes:
+  fireguard_pgdata:

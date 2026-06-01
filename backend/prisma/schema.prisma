@@ -1,0 +1,218 @@
+// Fireguard data model
+// Companies sell & service fire extinguishers for Customers.
+// Each extinguisher has a lifecycle culminating in expiry, which triggers notifications.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  COMPANY
+  CUSTOMER
+}
+
+enum ExtinguisherType {
+  WATER
+  FOAM
+  CO2
+  DRY_POWDER
+  WET_CHEMICAL
+  CLEAN_AGENT
+}
+
+enum ExtinguisherStatus {
+  ACTIVE
+  EXPIRING_SOON
+  EXPIRED
+  REPLACED
+  DECOMMISSIONED
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  DELIVERED
+  CANCELLED
+}
+
+enum OtpPurpose {
+  VERIFY_EMAIL
+  TWO_FACTOR
+  PASSWORD_RESET
+}
+
+enum NotificationType {
+  EXPIRY_WARNING
+  EXPIRED
+  ORDER_UPDATE
+  GENERAL
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+}
+
+// ---------------------------------------------------------------------------
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  name         String
+  phone        String?
+  passwordHash String?
+  role         Role      @default(CUSTOMER)
+  emailVerified Boolean  @default(false)
+  // CUSTOMERs may opt into 2FA. ADMIN/COMPANY always use it (enforced in code).
+  twoFactorEnabled Boolean @default(false)
+  isActive     Boolean   @default(true)
+
+  // A COMPANY/ADMIN user belongs to a company; a CUSTOMER user links to a Customer profile.
+  companyId    String?
+  company      Company?  @relation("CompanyStaff", fields: [companyId], references: [id])
+  customer     Customer?
+
+  notifications Notification[]
+  otpTokens     OtpToken[]
+
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([role])
+}
+
+model Company {
+  id            String   @id @default(cuid())
+  name          String
+  email         String   @unique
+  phone         String?
+  address       String?
+  licenseNumber String?  @unique
+
+  staff         User[]        @relation("CompanyStaff")
+  customers     Customer[]
+  extinguishers Extinguisher[]
+  orders        Order[]
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model Customer {
+  id        String  @id @default(cuid())
+  name      String
+  email     String  @unique
+  phone     String?
+  address   String?
+
+  // The company that onboarded / services this customer.
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id])
+
+  // Optional linked login account.
+  userId    String? @unique
+  user      User?   @relation(fields: [userId], references: [id])
+
+  extinguishers Extinguisher[]
+  orders        Order[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([companyId])
+}
+
+model Order {
+  id          String      @id @default(cuid())
+  orderNumber String      @unique
+  quantity    Int
+  totalAmount Decimal     @default(0) @db.Decimal(12, 2)
+  status      OrderStatus @default(CONFIRMED)
+  notes       String?
+
+  companyId   String
+  company     Company     @relation(fields: [companyId], references: [id])
+  customerId  String
+  customer    Customer    @relation(fields: [customerId], references: [id])
+
+  extinguishers Extinguisher[]
+
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([companyId])
+  @@index([customerId])
+}
+
+model Extinguisher {
+  id              String             @id @default(cuid())
+  serialNumber    String             @unique
+  type            ExtinguisherType
+  capacityKg      Decimal            @db.Decimal(6, 2)
+  location        String?
+  manufactureDate DateTime
+  purchaseDate    DateTime           @default(now())
+  expiryDate      DateTime
+  status          ExtinguisherStatus @default(ACTIVE)
+  lastInspectedAt DateTime?
+
+  companyId   String
+  company     Company   @relation(fields: [companyId], references: [id])
+  customerId  String
+  customer    Customer  @relation(fields: [customerId], references: [id])
+  orderId     String?
+  order       Order?    @relation(fields: [orderId], references: [id])
+
+  notifications Notification[]
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([expiryDate])
+  @@index([status])
+  @@index([customerId])
+  @@index([companyId])
+}
+
+model Notification {
+  id        String              @id @default(cuid())
+  type      NotificationType
+  channel   NotificationChannel @default(IN_APP)
+  title     String
+  message   String
+  read      Boolean             @default(false)
+
+  userId    String
+  user      User                @relation(fields: [userId], references: [id])
+
+  extinguisherId String?
+  extinguisher   Extinguisher? @relation(fields: [extinguisherId], references: [id])
+
+  createdAt DateTime            @default(now())
+
+  @@index([userId, read])
+  @@index([createdAt])
+}
+
+model OtpToken {
+  id        String     @id @default(cuid())
+  email     String
+  codeHash  String
+  purpose   OtpPurpose
+  expiresAt DateTime
+  consumedAt DateTime?
+  attempts  Int        @default(0)
+
+  userId    String?
+  user      User?      @relation(fields: [userId], references: [id])
+
+  createdAt DateTime   @default(now())
+
+  @@index([email, purpose])
+}
